@@ -1,0 +1,236 @@
+from flask import Flask, request, redirect, render_template_string
+import sqlite3
+import os
+from openai import OpenAI
+
+app = Flask(__name__)
+
+# 🔑 API KEY (replace or use env variable)
+client = OpenAI(api_key=os.getenv("open AI API")
+
+# ---------------- DATABASE ----------------
+def init_db():
+    conn = sqlite3.connect("db.db")
+    cur = conn.cursor()
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS users(
+    id INTEGER PRIMARY KEY,
+    email TEXT,
+    phone TEXT,
+    premium INTEGER DEFAULT 0
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS payments(
+    id INTEGER PRIMARY KEY,
+    txn TEXT,
+    status TEXT
+    )
+    """)
+
+    conn.commit()
+    conn.close()
+
+init_db()
+
+# ---------------- UI TEMPLATE ----------------
+html = """
+<!DOCTYPE html>
+<html>
+<head>
+<title>EduStart AI</title>
+<style>
+body {
+    font-family: Arial;
+    background: linear-gradient(to right, #0f2027, #203a43, #2c5364);
+    color: white;
+    text-align: center;
+}
+.card {
+    background: white;
+    color: black;
+    margin: 20px;
+    padding: 20px;
+    border-radius: 15px;
+}
+button {
+    padding: 10px;
+    background: #ff4b2b;
+    color: white;
+    border: none;
+}
+input {
+    padding: 10px;
+    width: 80%;
+    margin: 10px;
+}
+.premium {
+    background: gold;
+}
+</style>
+
+<script>
+function startVoice(){
+    const recognition = new webkitSpeechRecognition();
+    recognition.onresult = function(e){
+        document.getElementById("q").value = e.results[0][0].transcript;
+    }
+    recognition.start();
+}
+</script>
+
+</head>
+<body>
+
+<h1>🚀 Welcome to EduStart AI</h1>
+<p>Learn, Build & Grow with AI</p>
+<p><b>Founder: Shalaja Sharma (CEO)</b></p>
+
+<div class="card">
+<h2>🤖 AI Chat</h2>
+<form method="POST" action="/ask">
+<input id="q" name="q" placeholder="Ask anything..." required>
+<br>
+<button type="button" onclick="startVoice()">🎙 Speak</button>
+<button type="submit">Ask</button>
+</form>
+</div>
+
+<div class="card">
+<h2>📢 AI Response</h2>
+<p>{{ans}}</p>
+</div>
+
+<div class="card">
+<h2>🎥 Learning Feed</h2>
+<p>📘 Maths: Algebra tricks</p>
+<p>🔬 Science: Gravity simple</p>
+<p>📖 English: Grammar tips</p>
+<p>💻 CS: Python basics</p>
+<p>🌍 SST: History facts</p>
+</div>
+
+<div class="card">
+<h2>💼 Business Planner</h2>
+<form method="POST" action="/business">
+<input name="idea" placeholder="Enter business idea..." required>
+<button type="submit">Generate Plan</button>
+</form>
+</div>
+
+<div class="card">
+<h2>📚 Study Mode</h2>
+<form method="POST" action="/study">
+<input name="topic" placeholder="Enter topic..." required>
+<button type="submit">Generate Notes</button>
+</form>
+</div>
+
+<div class="card">
+<h2>📩 Signup</h2>
+<form method="POST" action="/signup">
+<input name="email" placeholder="Email" required>
+<input name="phone" placeholder="Phone" required>
+<button type="submit">Join</button>
+</form>
+</div>
+
+<div class="card premium">
+<h2>💰 Premium ₹169/month</h2>
+<p>✔ Unlimited AI</p>
+<p>✔ Voice Assistant</p>
+<p>✔ Business Plans</p>
+
+<p><b>UPI: 9456672840</b></p>
+
+<form method="POST" action="/pay">
+<input name="txn" placeholder="Enter Transaction ID" required>
+<button type="submit">Verify Payment</button>
+</form>
+</div>
+
+</body>
+</html>
+"""
+
+# ---------------- ROUTES ----------------
+
+@app.route("/")
+def home():
+    return render_template_string(html, ans="Ask something 👆")
+
+@app.route("/ask", methods=["POST"])
+def ask():
+    q = request.form["q"]
+
+    res = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {"role":"system","content":"Explain simply"},
+            {"role":"user","content":q}
+        ]
+    )
+
+    return render_template_string(html, ans=res.choices[0].message.content)
+
+@app.route("/study", methods=["POST"])
+def study():
+    topic = request.form["topic"]
+
+    res = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {"role":"system","content":"Give short notes"},
+            {"role":"user","content":topic}
+        ]
+    )
+
+    return render_template_string(html, ans=res.choices[0].message.content)
+
+@app.route("/business", methods=["POST"])
+def business():
+    idea = request.form["idea"]
+
+    res = client.chat.completions.create(
+        model="gpt-4o-mini",
+        messages=[
+            {"role":"system","content":"Create business plan"},
+            {"role":"user","content":idea}
+        ]
+    )
+
+    return render_template_string(html, ans=res.choices[0].message.content)
+
+@app.route("/signup", methods=["POST"])
+def signup():
+    conn = sqlite3.connect("db.db")
+    cur = conn.cursor()
+
+    cur.execute("INSERT INTO users(email, phone) VALUES(?,?)",
+                (request.form["email"], request.form["phone"]))
+
+    conn.commit()
+    conn.close()
+
+    return redirect("/")
+
+@app.route("/pay", methods=["POST"])
+def pay():
+    txn = request.form["txn"]
+
+    conn = sqlite3.connect("db.db")
+    cur = conn.cursor()
+
+    cur.execute("INSERT INTO payments(txn, status) VALUES(?,?)",
+                (txn, "pending"))
+
+    conn.commit()
+    conn.close()
+
+    return render_template_string(html, ans="Payment submitted for verification")
+
+# ---------------- RUN ----------------
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
